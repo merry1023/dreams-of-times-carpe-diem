@@ -1309,6 +1309,9 @@ function getUnreachablePlaceNames(area) {
 }
 
 // ★場所の編集欄（街・村・国タイプのみ）。場所の追加／削除／名前・背景・BGM／隣の場所／置く施設
+// ★場所ごとの「置く施設」欄を閉じているものの記録（キー＝エリアid:場所id）。再描画しても閉じたままにする
+let mapAreaPlaceFacilityClosed = {};
+
 function buildPlacesEditor(area, persist) {
   ensureAreaPlaces(area);
   const wrap = document.createElement("div");
@@ -1424,16 +1427,28 @@ function buildPlacesEditor(area, persist) {
     });
     
     // 置く施設（同じ施設を複数の場所に置ける）
-    const facilityTitle = document.createElement("p");
-    facilityTitle.className = "devmode-note";
-    facilityTitle.style.margin = "6px 0 2px";
-    facilityTitle.textContent = "この場所に置く施設（複数の場所に同じ施設を置けます）：";
-    box.appendChild(facilityTitle);
+    // ★要望対応：施設が多いと場所ごとのチェック欄が長くなって見づらいため、場所ごとに開閉できるようにする。
+    //   開閉の状態は、再描画（チェックの付け外しなど）をまたいで覚えておく（既定は開いた状態）
+    const facilityDetails = document.createElement("details");
+    facilityDetails.className = "mapareas-place-facility-details";
+    const facilityOpenKey = `${area.id}:${place.id}`;
+    facilityDetails.open = !mapAreaPlaceFacilityClosed[facilityOpenKey];
+    facilityDetails.addEventListener("toggle", () => {
+      if (facilityDetails.open) delete mapAreaPlaceFacilityClosed[facilityOpenKey];
+      else mapAreaPlaceFacilityClosed[facilityOpenKey] = true;
+    });
+    const facilitySummary = document.createElement("summary");
+    facilitySummary.className = "devmode-note";
+    facilitySummary.style.cursor = "pointer";
+    facilitySummary.style.margin = "6px 0 2px";
+    const placedCount = scenarioProject.facilities.filter(f => place.facilityIds.includes(f.id)).length;
+    facilitySummary.textContent = `この場所に置く施設（複数の場所に同じ施設を置けます）：${placedCount}件`;
+    facilityDetails.appendChild(facilitySummary);
     if (scenarioProject.facilities.length === 0) {
       const emptyEl = document.createElement("p");
       emptyEl.className = "devmode-note scenariobuild-condition";
       emptyEl.textContent = "まだ施設がありません（施設編集タブから追加できます）。";
-      box.appendChild(emptyEl);
+      facilityDetails.appendChild(emptyEl);
     }
     scenarioProject.facilities.forEach(facility => {
       const optionRow = document.createElement("label");
@@ -1450,11 +1465,14 @@ function buildPlacesEditor(area, persist) {
         }
         syncAreaFacilityIdsFromPlaces(area);
         persist();
+        // ★件数の表示だけ更新する（全体を再描画すると開閉やスクロール位置が飛ぶため）
+        facilitySummary.textContent = `この場所に置く施設（複数の場所に同じ施設を置けます）：${scenarioProject.facilities.filter(f => place.facilityIds.includes(f.id)).length}件`;
       };
       optionRow.appendChild(checkbox);
       optionRow.appendChild(document.createTextNode(` ${facility.name || "（名前未設定）"}（${FACILITY_TYPE_LABELS[facility.type] || facility.type}）`));
-      box.appendChild(optionRow);
+      facilityDetails.appendChild(optionRow);
     });
+    box.appendChild(facilityDetails);
     
     wrap.appendChild(box);
   });

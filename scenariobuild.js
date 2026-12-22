@@ -2543,13 +2543,51 @@ function buildScenarioChapterRow(chapter, index) {
         areaSelect.appendChild(option);
       });
       areaSelect.value = (chapter.startTrigger === "townArrival") ? "village" : (chapter.startTriggerAreaKey || "village");
-      areaSelect.onchange = () => { chapter.startTrigger = "areaVisit"; chapter.startTriggerAreaKey = areaSelect.value; markScenarioBuildDirty(); };
+      areaSelect.onchange = () => {
+        chapter.startTrigger = "areaVisit";
+        chapter.startTriggerAreaKey = areaSelect.value;
+        chapter.startTriggerPlaceId = ""; // ★エリアを変えたら、前のエリアの場所の指定は外す
+        markScenarioBuildDirty();
+        renderScenarioBuildPanel(); // 場所の選択肢を、選んだエリアのものに入れ替える
+      };
       areaRow.appendChild(areaSelect);
       conditionRow.appendChild(areaRow);
       
+      // ★要望対応：エリアの中の区分け（マップ設定の「場所」）も指定できるようにする。
+      //   場所を持つエリアを選んだ時だけ出す。未指定＝従来どおり「エリアに来た時」
+      const selectedAreaForPlace = scenarioProject.mapAreas.find(a => (a.locationKey || ("custom_" + a.id)) === areaSelect.value);
+      const placesOfSelectedArea = (selectedAreaForPlace && Array.isArray(selectedAreaForPlace.places)) ? selectedAreaForPlace.places : [];
+      if (placesOfSelectedArea.length > 0) {
+        const placeRow = document.createElement("div");
+        placeRow.className = "scenariobuild-condition-row";
+        placeRow.appendChild(labelSpan("　エリア内の場所："));
+        const placeSelect = document.createElement("select");
+        placeSelect.className = "scenariobuild-jump-select";
+        const wholeOpt = document.createElement("option");
+        wholeOpt.value = "";
+        wholeOpt.textContent = "（指定なし：エリアに来た時）";
+        placeSelect.appendChild(wholeOpt);
+        placesOfSelectedArea.forEach(pl => {
+          const opt = document.createElement("option");
+          opt.value = pl.id;
+          opt.textContent = (pl.name || "（名前未設定）") + (pl.id === selectedAreaForPlace.entrancePlaceId ? "（入口）" : "");
+          placeSelect.appendChild(opt);
+        });
+        placeSelect.value = placesOfSelectedArea.some(pl => pl.id === chapter.startTriggerPlaceId) ? chapter.startTriggerPlaceId : "";
+        placeSelect.onchange = () => {
+          chapter.startTrigger = "areaVisit";
+          chapter.startTriggerPlaceId = placeSelect.value;
+          markScenarioBuildDirty();
+          renderScenarioBuildPanel(); // 「何回目」の説明文を切り替える
+        };
+        placeRow.appendChild(placeSelect);
+        conditionRow.appendChild(placeRow);
+      }
+      const placeSelected = !!chapter.startTriggerPlaceId && placesOfSelectedArea.some(pl => pl.id === chapter.startTriggerPlaceId);
+      
       const visitNumRow = document.createElement("div");
       visitNumRow.className = "scenariobuild-condition-row";
-      visitNumRow.appendChild(labelSpan("　何回目に来た時か："));
+      visitNumRow.appendChild(labelSpan(placeSelected ? "　その場所に何回目に来た時か：" : "　何回目に来た時か："));
       const visitNumInput = document.createElement("input");
       visitNumInput.type = "number";
       visitNumInput.min = "1";
@@ -14405,8 +14443,33 @@ function evaluateIfBlockConditions(block) {
 //   ★triggerType="areaVisit"の時は、locationKeyに今来たエリアのlocationKeyを渡す。話側の開始トリガーが
 //     そのエリア・その来訪回数（startTriggerVisitNumber、未指定なら1回目）と一致した時だけ始まる。
 //     以前の「townArrival」（初めて街に来た時固定）は、後方互換として「village・1回目」のareaVisitと同じ意味で扱う
-async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", locationKey) {
+// ★エリアの「場所」（区分け）の来訪回数を数えるキー。エリアの来訪回数（area key）とは別に数える
+function scenarioPlaceVisitKey(areaKey, placeId) { return `${areaKey}#place:${placeId}`; }
+
+// ★エリアのlocationKeyから、そのエリアを探す（拠点以外の自作エリアは "custom_"+id がキー）
+function scenarioFindAreaByKey(areaKey) {
+  return (scenarioProject.mapAreas || []).find(a => (a.locationKey || ("custom_" + a.id)) === areaKey) || null;
+}
+
+// ★要望対応：placeIdには、エリア内の場所へ「移動した」時にその場所のidを渡す。
+//   エリアに入った時（placeId省略）は、そのエリアが場所を持つなら入口の場所に来たものとして数える。
+//   開始条件に「エリア内の場所」を指定した話は、その場所に来た時だけ（場所ごとの来訪回数で）始まる。
+//   場所を指定していない話は、従来どおりエリアに入った時だけ始まる（場所を移動した時には始まらない）
+async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", locationKey, placeId) {
   loadCustomScenarioData(); // ★シナリオビルドを開いていなくても、保存済みの最新データを見に行く
+  let arrivedPlaceId = null; // 今回「来た」場所（場所を持たないエリアはnull）
+  if (triggerType === "areaVisit") {
+    const areaForPlace = scenarioFindAreaByKey(locationKey);
+    const placesOfArea = (areaForPlace && Array.isArray(areaForPlace.places)) ? areaForPlace.places : [];
+    if (placesOfArea.length > 0) {
+      const arrived = placesOfArea.find(pl => pl.id === placeId)
+        || (!placeId ? (placesOfArea.find(pl => pl.id === areaForPlace.entrancePlaceId) || placesOfArea[0]) : null);
+      if (arrived) {
+        arrivedPlaceId = arrived.id;
+        if (typeof incrementAreaVisitCount === "function") incrementAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrived.id)); // adventure.js
+      }
+    }
+  }
   // ★調査用：「エリアに来た時」を開始条件にしている話が、なぜ始まらないのか原因を特定しやすくするため、
   //   該当する話ごとに判定理由をコンソールへ出しておく（プレイには影響しない）
   if (triggerType === "areaVisit" && typeof console !== "undefined") {
@@ -14422,7 +14485,12 @@ async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", location
         else if (!isChapterEffectivelyCleared(req)) reasons.push(`前の話「${req.title}」が未クリア`);
       }
       if (c.startTriggerAreaKey !== locationKey) reasons.push(`対象エリア不一致（設定：${c.startTriggerAreaKey} / 今来た場所：${locationKey}）`);
-      else {
+      else if (c.startTriggerPlaceId && arrivedPlaceId !== c.startTriggerPlaceId) reasons.push(`対象の場所不一致（設定：${c.startTriggerPlaceId} / 今来た場所：${arrivedPlaceId || "なし"}）`);
+      else if (c.startTriggerPlaceId) {
+        const placeVisitNumber = c.startTriggerVisitNumber || 1;
+        const placeCurrent = typeof getAreaVisitCount === "function" ? getAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrivedPlaceId)) : 0;
+        if (placeCurrent < placeVisitNumber) reasons.push(`その場所への来訪回数不足（現在${placeCurrent}回／必要${placeVisitNumber}回）`);
+      } else {
         const visitNumber = c.startTriggerVisitNumber || 1;
         const current = typeof getAreaVisitCount === "function" ? getAreaVisitCount(locationKey) : 0;
         if (current < visitNumber) {
@@ -14462,6 +14530,11 @@ async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", location
     if (trigger === "areaVisit") {
       if (triggerType !== "areaVisit" || !c.startTriggerAreaKey || c.startTriggerAreaKey !== locationKey) return false;
       const visitNumber = c.startTriggerVisitNumber || 1;
+      if (c.startTriggerPlaceId) { // ★エリア内の場所を指定した話：その場所に来た時だけ、その場所の来訪回数で判定する
+        if (arrivedPlaceId !== c.startTriggerPlaceId) return false;
+        return (typeof getAreaVisitCount === "function" ? getAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrivedPlaceId)) : 0) >= visitNumber;
+      }
+      if (placeId) return false; // ★場所を指定していない話は、場所の移動では始めない（エリアに入った時だけ）
       // ★バグ修正：以前は「===」（ちょうどn回目の時だけ）だったため、何らかの理由で
       //   ちょうどn回目のタイミングで始まらなかった場合（実装済みチェック忘れ・前の話が未クリア等）、
       //   来訪回数がn回を過ぎてしまい、その後は二度と条件を満たせず永久に始まらなくなってしまっていた。
