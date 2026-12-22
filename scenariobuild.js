@@ -55,6 +55,9 @@ let scenarioProject = {
   mapAreas: [],   // [{ id, name, type, x, y, bgTrack, bgImage, bossId, enemyIds, items, examineMessages(配列。「調べる」で毎回ランダムに1つ選ぶ), battleVariations, builtin, locationKey }, ...]
   mapEdges: [],   // [[fromNodeId, toNodeId], ...] ★マップ画面でのエリア同士のつながり（村="village"、組み込みは"cave"等、自作エリアは"custom_"+id）
   loginBonusDays: [], // ★要望対応：ログインボーナス。7日分の配列 [{ gold, exp, items:[{itemId, qty}, ...] }, ...]（1日目〜7日目）
+  writingNotes: [],    // ★設定資料：世界観メモ [{ id, title, category, tags, body }, ...]（writingnotes.js。プレイヤー向けの公開・JS書き出しには含めない）
+  timelineEvents: [],  // ★設定資料：時系列の出来事 [{ id, date, title, chapterId, characters, note }, ...]（配列の順＝年表の順）
+  plotNotes: {},       // ★設定資料：プロット { overall, "arc:章id", "chapter:話id": { status, text } }
   companionChatSettings: { // ★要望対応：仲間との会話（Gemini API連携）の「会話AI設定」タブで編集する情報
     partyName: "",              // パーティ名
     protagonistEpithet: "",     // 主人公の二つ名
@@ -146,6 +149,7 @@ function loadCustomScenarioData() {
   runScenarioBuildStepSafely("normalizeScenarioProject", normalizeScenarioProject);
   runScenarioBuildStepSafely("applyImportedScenarioFileIfUpdated", applyImportedScenarioFileIfUpdated);
   runScenarioBuildStepSafely("applyImportedSettingsFileIfUpdated", applyImportedSettingsFileIfUpdated);
+  runScenarioBuildStepSafely("migrateRenamedEndingLabels", migrateRenamedEndingLabels); // ★名称変更「トゥルーエンディング」→「アナザーエンディング」を、保存済み・公開済みのデータにも反映する
   runScenarioBuildStepSafely("ensureCustomMonstersRegistered", ensureCustomMonstersRegistered);
   runScenarioBuildStepSafely("ensureCustomBgmRegistered", ensureCustomBgmRegistered);
   runScenarioBuildStepSafely("ensureCustomItemsRegistered", ensureCustomItemsRegistered); // ★アイテム設定で追加・編集したアイテムを念のため最新の状態にしてから使う
@@ -166,6 +170,29 @@ function loadCustomScenarioData() {
   if (typeof applyBuiltinMapAreaOverrides === "function") runScenarioBuildStepSafely("applyBuiltinMapAreaOverrides", applyBuiltinMapAreaOverrides); // adventure.js（マップ設定タブでの編集内容を反映）
   runScenarioBuildStepSafely("loadScenarioFlags", loadScenarioFlags);
   runScenarioBuildStepSafely("loadScenarioVariables", loadScenarioVariables);
+}
+
+// ★名称変更：エンディングの種類「トゥルーエンディング」を「アナザーエンディング」に改名した。
+//   内部の値（endingType: "true"）は保存データとの互換性のためそのままにして、表示名だけを変えている。
+//   すでにブラウザへ保存済み／クラウドで公開済みのデータには、エンディングブロックのタイトル（「トゥルーエンディング1：…」など）と
+//   用語集の「トゥルーエンディング」が旧名のまま残っているので、読み込みのたびに新しい名前へ置き換える（何度実行しても同じ結果になる）
+function migrateRenamedEndingLabels() {
+  const renameLabel = (text) => (typeof text === "string" ? text.replace(/^トゥルー(エンディング|エンド)/, "アナザー$1") : text);
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node.type === "ending") {
+      node.title = renameLabel(node.title);
+      node.endingName = renameLabel(node.endingName);
+    }
+    Object.keys(node).forEach(key => walk(node[key]));
+  };
+  (scenarioProject.chapters || []).forEach(chapter => walk(chapter && chapter.blocks));
+  (scenarioProject.glossary || []).forEach(entry => {
+    if (!entry || entry.term !== "トゥルーエンディング") return;
+    entry.term = "アナザーエンディング";
+    if (entry.meaning === "複数あるエンディングの中の「本当の結末」。") entry.meaning = "複数あるエンディングの中の、もうひとつの結末。";
+  });
 }
 
 // ★loadCustomScenarioDataの各ステップを1つずつ安全に実行する。失敗しても他のステップやこの関数の
@@ -471,6 +498,7 @@ function normalizeScenarioProject() {
   if (!Array.isArray(scenarioProject.statusAilments)) scenarioProject.statusAilments = [];
   if (!Array.isArray(scenarioProject.statusBuffs)) scenarioProject.statusBuffs = [];
   if (!Array.isArray(scenarioProject.flagDefs)) scenarioProject.flagDefs = []; // [{ name, description }, ...]（フラグ管理タブ）
+  if (typeof wnEnsure === "function") wnEnsure(); // ★要望対応：設定資料（世界観メモ・年表の出来事・プロット）。writingnotes.js
   if (!Array.isArray(scenarioProject.variableDefs)) scenarioProject.variableDefs = []; // [{ name, description }, ...]（ゲーム変数管理タブ。値自体はscenarioVariablesに保存される）
   if (!Array.isArray(scenarioProject.recipes)) scenarioProject.recipes = []; // [{ id, name, shopType, mode, materials, baseItemId, resultItemId, resultCount, cost, description }, ...]（レシピ管理タブ）
   // ★要望対応：オークションNPC等で使うランダム名前プール（ランダム名前管理タブ）。未設定時は既定の名前一覧を入れておく
@@ -1593,6 +1621,7 @@ const SCENARIOBUILD_SUB_TABS = [
   { view: "tutorials", label: "チュートリアル管理" },
   { view: "notationcheck", label: "表記ゆれチェック" }, // ★要望対応：話者名・カタカナ語などの表記ゆれを探して一括置換（notationcheck.js）
   { view: "writingguide", label: "執筆ガイド" }, // ★要望対応：分量（原稿用紙・ページ・読了時間）の設定／文字数カウンタ／簡易辞書（writingguide.js）
+  { view: "writingnotes", label: "設定資料" }, // ★要望対応：世界観メモ／プロット／時系列（年表・話ごと）の執筆用メモ帳（writingnotes.js）。プレイヤー向けの公開データには含めない
   { view: "glossary", label: "用語・語彙" }, // ★便利タブの「用語・語彙」アプリの言葉（ルビ・意味の解説）。メッセージ中の言葉をタップすると解説が開く
   { view: "skills", label: "スキル管理" },
   { view: "upperskills", label: "上位スキル" }, // ★要望対応：ステータスパネルで習得する、職業技とは別枠の技
@@ -1717,7 +1746,7 @@ const SCENARIOBUILD_TAB_GROUPS = [
   { id: "item", label: "アイテム・経済", views: ["items", "furniture", "fishmgmt", "recipes", "loginbonus", "randomnames"] },
   { id: "skill", label: "スキル・戦闘", views: ["skills", "upperskills", "gachaskills", "beasts", "combos", "effectmixes", "statuspanels", "statuses", "elements"] },
   { id: "guild", label: "冒険者協会", views: ["towerunits", "raidunits", "guildrewards"] },
-  { id: "story", label: "進行・シナリオ", views: ["quests", "achievements", "tutorials", "glossary", "writingguide", "notationcheck", "flags", "gamevars", "endings"] },
+  { id: "story", label: "進行・シナリオ", views: ["quests", "achievements", "tutorials", "glossary", "writingguide", "writingnotes", "notationcheck", "flags", "gamevars", "endings"] },
   { id: "world", label: "マップ・施設・BGM", views: ["maps", "facilities", "bgm"] },
   { id: "system", label: "データ・システム", views: ["variables", "data", "scenariostats", "layoutadjust", "tabmanager"] }
 ];
@@ -1960,6 +1989,7 @@ function renderScenarioBuildSub() {
   else if (scenarioBuildSubView === "recipes") renderRecipeManager(bodyEl);
   else if (scenarioBuildSubView === "randomnames") renderRandomNameManager(bodyEl);
   else if (scenarioBuildSubView === "elements") renderElementManager(bodyEl);
+  else if (scenarioBuildSubView === "writingnotes") renderWritingNotesManager(bodyEl); // ★要望対応：設定資料（writingnotes.js）
   else if (scenarioBuildSubView === "scenariostats") renderScenarioStatsManager(bodyEl); // ★要望対応：統計（scenariostats.js）
   else if (scenarioBuildSubView === "companions") renderCompanionManager(bodyEl);
   else if (scenarioBuildSubView === "classes") renderClassStatsManager(bodyEl);
@@ -2513,13 +2543,51 @@ function buildScenarioChapterRow(chapter, index) {
         areaSelect.appendChild(option);
       });
       areaSelect.value = (chapter.startTrigger === "townArrival") ? "village" : (chapter.startTriggerAreaKey || "village");
-      areaSelect.onchange = () => { chapter.startTrigger = "areaVisit"; chapter.startTriggerAreaKey = areaSelect.value; markScenarioBuildDirty(); };
+      areaSelect.onchange = () => {
+        chapter.startTrigger = "areaVisit";
+        chapter.startTriggerAreaKey = areaSelect.value;
+        chapter.startTriggerPlaceId = ""; // ★エリアを変えたら、前のエリアの場所の指定は外す
+        markScenarioBuildDirty();
+        renderScenarioBuildPanel(); // 場所の選択肢を、選んだエリアのものに入れ替える
+      };
       areaRow.appendChild(areaSelect);
       conditionRow.appendChild(areaRow);
       
+      // ★要望対応：エリアの中の区分け（マップ設定の「場所」）も指定できるようにする。
+      //   場所を持つエリアを選んだ時だけ出す。未指定＝従来どおり「エリアに来た時」
+      const selectedAreaForPlace = scenarioProject.mapAreas.find(a => (a.locationKey || ("custom_" + a.id)) === areaSelect.value);
+      const placesOfSelectedArea = (selectedAreaForPlace && Array.isArray(selectedAreaForPlace.places)) ? selectedAreaForPlace.places : [];
+      if (placesOfSelectedArea.length > 0) {
+        const placeRow = document.createElement("div");
+        placeRow.className = "scenariobuild-condition-row";
+        placeRow.appendChild(labelSpan("　エリア内の場所："));
+        const placeSelect = document.createElement("select");
+        placeSelect.className = "scenariobuild-jump-select";
+        const wholeOpt = document.createElement("option");
+        wholeOpt.value = "";
+        wholeOpt.textContent = "（指定なし：エリアに来た時）";
+        placeSelect.appendChild(wholeOpt);
+        placesOfSelectedArea.forEach(pl => {
+          const opt = document.createElement("option");
+          opt.value = pl.id;
+          opt.textContent = (pl.name || "（名前未設定）") + (pl.id === selectedAreaForPlace.entrancePlaceId ? "（入口）" : "");
+          placeSelect.appendChild(opt);
+        });
+        placeSelect.value = placesOfSelectedArea.some(pl => pl.id === chapter.startTriggerPlaceId) ? chapter.startTriggerPlaceId : "";
+        placeSelect.onchange = () => {
+          chapter.startTrigger = "areaVisit";
+          chapter.startTriggerPlaceId = placeSelect.value;
+          markScenarioBuildDirty();
+          renderScenarioBuildPanel(); // 「何回目」の説明文を切り替える
+        };
+        placeRow.appendChild(placeSelect);
+        conditionRow.appendChild(placeRow);
+      }
+      const placeSelected = !!chapter.startTriggerPlaceId && placesOfSelectedArea.some(pl => pl.id === chapter.startTriggerPlaceId);
+      
       const visitNumRow = document.createElement("div");
       visitNumRow.className = "scenariobuild-condition-row";
-      visitNumRow.appendChild(labelSpan("　何回目に来た時か："));
+      visitNumRow.appendChild(labelSpan(placeSelected ? "　その場所に何回目に来た時か：" : "　何回目に来た時か："));
       const visitNumInput = document.createElement("input");
       visitNumInput.type = "number";
       visitNumInput.min = "1";
@@ -3083,6 +3151,7 @@ function renderScenarioBlockEditor(container) {
   titleEl.textContent = `「${chapter.title}」のブロック`;
   container.appendChild(titleEl);
   if (typeof buildWritingGuideSummary === "function") container.appendChild(buildWritingGuideSummary(chapter.id, { title: "この話の分量" })); // ★要望対応：原稿用紙・ページ・読了時間
+  if (typeof buildWritingPlotPanel === "function") container.appendChild(buildWritingPlotPanel(chapter)); // ★要望対応：この話の執筆メモ（プロット・関連する出来事。writingnotes.js）
   
   const introEl = document.createElement("p");
   introEl.className = "devmode-note";
@@ -5299,7 +5368,7 @@ function buildBlockFormFields(chapter, block) {
     typeRow.appendChild(labelSpan("種類："));
     const typeSelect = document.createElement("select");
     typeSelect.className = "scenariobuild-jump-select";
-    [["bad", "バッドエンディング"], ["true", "トゥルーエンディング"], ["happy", "ハッピーエンディング"]].forEach(([value, label]) => {
+    [["bad", "バッドエンディング"], ["true", "アナザーエンディング"], ["happy", "ハッピーエンディング"]].forEach(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
@@ -13610,7 +13679,7 @@ function buildEndingListCard(entry) {
   
   const numberEl = document.createElement("span");
   numberEl.className = "scenariobuild-chapter-number";
-  numberEl.textContent = block.type === "gameover" ? "ゲームオーバー" : { bad: "バッドエンド", true: "トゥルーエンド", happy: "ハッピーエンド" }[block.endingType] || "エンディング";
+  numberEl.textContent = block.type === "gameover" ? "ゲームオーバー" : { bad: "バッドエンド", true: "アナザーエンド", happy: "ハッピーエンド" }[block.endingType] || "エンディング";
   
   const infoEl = document.createElement("div");
   infoEl.className = "scenariobuild-chapter-info";
@@ -14374,8 +14443,33 @@ function evaluateIfBlockConditions(block) {
 //   ★triggerType="areaVisit"の時は、locationKeyに今来たエリアのlocationKeyを渡す。話側の開始トリガーが
 //     そのエリア・その来訪回数（startTriggerVisitNumber、未指定なら1回目）と一致した時だけ始まる。
 //     以前の「townArrival」（初めて街に来た時固定）は、後方互換として「village・1回目」のareaVisitと同じ意味で扱う
-async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", locationKey) {
+// ★エリアの「場所」（区分け）の来訪回数を数えるキー。エリアの来訪回数（area key）とは別に数える
+function scenarioPlaceVisitKey(areaKey, placeId) { return `${areaKey}#place:${placeId}`; }
+
+// ★エリアのlocationKeyから、そのエリアを探す（拠点以外の自作エリアは "custom_"+id がキー）
+function scenarioFindAreaByKey(areaKey) {
+  return (scenarioProject.mapAreas || []).find(a => (a.locationKey || ("custom_" + a.id)) === areaKey) || null;
+}
+
+// ★要望対応：placeIdには、エリア内の場所へ「移動した」時にその場所のidを渡す。
+//   エリアに入った時（placeId省略）は、そのエリアが場所を持つなら入口の場所に来たものとして数える。
+//   開始条件に「エリア内の場所」を指定した話は、その場所に来た時だけ（場所ごとの来訪回数で）始まる。
+//   場所を指定していない話は、従来どおりエリアに入った時だけ始まる（場所を移動した時には始まらない）
+async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", locationKey, placeId) {
   loadCustomScenarioData(); // ★シナリオビルドを開いていなくても、保存済みの最新データを見に行く
+  let arrivedPlaceId = null; // 今回「来た」場所（場所を持たないエリアはnull）
+  if (triggerType === "areaVisit") {
+    const areaForPlace = scenarioFindAreaByKey(locationKey);
+    const placesOfArea = (areaForPlace && Array.isArray(areaForPlace.places)) ? areaForPlace.places : [];
+    if (placesOfArea.length > 0) {
+      const arrived = placesOfArea.find(pl => pl.id === placeId)
+        || (!placeId ? (placesOfArea.find(pl => pl.id === areaForPlace.entrancePlaceId) || placesOfArea[0]) : null);
+      if (arrived) {
+        arrivedPlaceId = arrived.id;
+        if (typeof incrementAreaVisitCount === "function") incrementAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrived.id)); // adventure.js
+      }
+    }
+  }
   // ★調査用：「エリアに来た時」を開始条件にしている話が、なぜ始まらないのか原因を特定しやすくするため、
   //   該当する話ごとに判定理由をコンソールへ出しておく（プレイには影響しない）
   if (triggerType === "areaVisit" && typeof console !== "undefined") {
@@ -14391,7 +14485,12 @@ async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", location
         else if (!isChapterEffectivelyCleared(req)) reasons.push(`前の話「${req.title}」が未クリア`);
       }
       if (c.startTriggerAreaKey !== locationKey) reasons.push(`対象エリア不一致（設定：${c.startTriggerAreaKey} / 今来た場所：${locationKey}）`);
-      else {
+      else if (c.startTriggerPlaceId && arrivedPlaceId !== c.startTriggerPlaceId) reasons.push(`対象の場所不一致（設定：${c.startTriggerPlaceId} / 今来た場所：${arrivedPlaceId || "なし"}）`);
+      else if (c.startTriggerPlaceId) {
+        const placeVisitNumber = c.startTriggerVisitNumber || 1;
+        const placeCurrent = typeof getAreaVisitCount === "function" ? getAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrivedPlaceId)) : 0;
+        if (placeCurrent < placeVisitNumber) reasons.push(`その場所への来訪回数不足（現在${placeCurrent}回／必要${placeVisitNumber}回）`);
+      } else {
         const visitNumber = c.startTriggerVisitNumber || 1;
         const current = typeof getAreaVisitCount === "function" ? getAreaVisitCount(locationKey) : 0;
         if (current < visitNumber) {
@@ -14431,6 +14530,11 @@ async function checkAndAutoRunNextCustomChapter(triggerType = "tavern", location
     if (trigger === "areaVisit") {
       if (triggerType !== "areaVisit" || !c.startTriggerAreaKey || c.startTriggerAreaKey !== locationKey) return false;
       const visitNumber = c.startTriggerVisitNumber || 1;
+      if (c.startTriggerPlaceId) { // ★エリア内の場所を指定した話：その場所に来た時だけ、その場所の来訪回数で判定する
+        if (arrivedPlaceId !== c.startTriggerPlaceId) return false;
+        return (typeof getAreaVisitCount === "function" ? getAreaVisitCount(scenarioPlaceVisitKey(locationKey, arrivedPlaceId)) : 0) >= visitNumber;
+      }
+      if (placeId) return false; // ★場所を指定していない話は、場所の移動では始めない（エリアに入った時だけ）
       // ★バグ修正：以前は「===」（ちょうどn回目の時だけ）だったため、何らかの理由で
       //   ちょうどn回目のタイミングで始まらなかった場合（実装済みチェック忘れ・前の話が未クリア等）、
       //   来訪回数がn回を過ぎてしまい、その後は二度と条件を満たせず永久に始まらなくなってしまっていた。

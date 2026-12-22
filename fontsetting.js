@@ -19,8 +19,9 @@ const GAME_FONT_OPTIONS = [
   { id: "sukima",   label: "スキマゴシック",       family: "GameFontSukima" },
   { id: "hangyaku", label: "叛逆明朝",     family: "GameFontHangyaku" },
   { id: "corporatemincho", label: "コーポレート明朝",       family: "GameFontCorporateMincho" },
-  // ★「はらませにゃんこ」は、いったん選べないようにしている（font/ のファイルと style.css の @font-face はそのまま残してある）。
-  //   また使えるようにする時は、下の2行の「//」を外すだけ。保存済みの設定でこのフォントを選んでいた場合は、標準（Noto Sans JP）に戻る
+  { id: "keifont",        label: "けいふぉんと",           family: "GameFontKeifont" },
+  // ★はらませにゃんこは一旦使えないようにしてある（font/ のファイルと style.css の @font-face は残している）。
+  //   復活させたい時は、下の2行の「//」を外すだけでよい。保存済みの選択がここに無い時は自動で Noto Sans JP に戻る。
   // { id: "haranyan",       label: "はらませにゃんこ",       family: "GameFontHaranyan" },
   // { id: "haranyanmarumi", label: "はらませにゃんこ まるみ", family: "GameFontHaranyanMarumi" },
   { id: "system",   label: "端末の標準フォント",   family: null }
@@ -61,8 +62,8 @@ function applyGameFont() {
   if (!opt.family || gameFontLoadState[opt.id] === "ready" || gameFontLoadState[opt.id] === "loading") return;
   if (!document.fonts || typeof document.fonts.load !== "function") return;   // 古いブラウザは、使われた時に自動で読み込まれる
   gameFontLoadState[opt.id] = "loading";
-  // 「𰻞」を含む文字で読み込み、ファイルが壊れている／無い場合は error になる
-  document.fonts.load(`16px "${opt.family}"`, "𰻞あ漢").then(faces => {
+  // 「あ」で読み込み、ファイルが壊れている／無い場合は error になる
+  document.fonts.load(`16px "${opt.family}"`, "あ").then(faces => {
     gameFontLoadState[opt.id] = faces && faces.length > 0 ? "ready" : "error";
   }).catch(() => {
     gameFontLoadState[opt.id] = "error";
