@@ -351,6 +351,7 @@ function sanitizeLoadedPlayer(loadedPlayer) {
   
   // ★不動産システム：古いセーブデータには無い欄なので、無ければ補っておく（realestate.js参照）
   if (!loadedPlayer.ownedProperties || typeof loadedPlayer.ownedProperties !== "object") loadedPlayer.ownedProperties = {};
+  if (!loadedPlayer.unlockedPlaces || typeof loadedPlayer.unlockedPlaces !== "object") loadedPlayer.unlockedPlaces = {}; // ★「エリア解放」ブロックで解放した場所の記録（town.js）
   if (!Array.isArray(loadedPlayer.pendingRealEstateNotices)) loadedPlayer.pendingRealEstateNotices = [];
   if (!Array.isArray(loadedPlayer.ownedFurniture)) loadedPlayer.ownedFurniture = [];
   if (!loadedPlayer.furnitureStorage || typeof loadedPlayer.furnitureStorage !== "object") loadedPlayer.furnitureStorage = {};
@@ -476,6 +477,7 @@ function initPlayer(className) {
     lastVisitedBaseKey: "town", // ★要望対応：敗北時に「直前に立ち寄った拠点」へ戻すための記録
     daysSinceTransfer: 0, // 転移してからの経過日数
     gameHour: 8, // ★現在時刻（0〜23時）。転移した日の朝8時からスタート
+    unlockedPlaces: {}, // ★「エリア解放」ブロックで解放した場所の記録（town.js）
     ownedProperties: {}, // ★不動産システム：購入した家・店の記録（キー＝エリアのlocationKey）。realestate.js参照
     ownedFurniture: [], // ★不動産システム：購入した家具の個体一覧（furniture.js参照）
     furnitureStorage: {}, // ★不動産システム：倉庫家具ごとの収納中身（キー＝家具のinstanceId）。furniture.js参照

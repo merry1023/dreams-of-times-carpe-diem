@@ -58,6 +58,21 @@ function isAtEntrancePlace(area) {
   return place.id === (area.entrancePlaceId || getAreaPlaces(area)[0].id);
 }
 
+// ★要望対応：場所の「解放」。マップ設定で place.locked（最初は未解放）にした場所は、
+//   話の「エリア解放」ブロックで解放されるまで、移動先に出ない。解放済みの記録は player.unlockedPlaces に入る（セーブされる）
+function areaPlaceUnlockKey(areaKey, placeId) { return `${areaKey}#place:${placeId}`; }
+
+function isAreaPlaceUnlocked(areaKey, place) {
+  if (!place || !place.locked) return true;
+  return !!(typeof player !== "undefined" && player && player.unlockedPlaces && player.unlockedPlaces[areaPlaceUnlockKey(areaKey, place.id)]);
+}
+
+function unlockAreaPlace(areaKey, placeId) {
+  if (!areaKey || !placeId || typeof player === "undefined" || !player) return;
+  if (!player.unlockedPlaces || typeof player.unlockedPlaces !== "object") player.unlockedPlaces = {};
+  player.unlockedPlaces[areaPlaceUnlockKey(areaKey, placeId)] = true;
+}
+
 // ★今表示する施設のid一覧。場所があればその場所の施設、なければエリアに付いた施設（nullは「制限なし」の旧仕様）
 function getActiveFacilityIds(area) {
   const place = getCurrentPlace(area);
@@ -71,7 +86,7 @@ function buildPlaceMoveButton(area, reopen) {
   if (!place) return null;
   const places = getAreaPlaces(area);
   const neighbors = (Array.isArray(place.neighborIds) ? place.neighborIds : [])
-    .map(id => places.find(p => p.id === id)).filter(p => p && p.id !== place.id);
+    .map(id => places.find(p => p.id === id)).filter(p => p && p.id !== place.id && isAreaPlaceUnlocked(area.locationKey || ("custom_" + area.id), p)); // ★未解放の場所は行き先に出さない
   if (neighbors.length === 0) return null; // 隣の場所が無い場所では「移動」を出さない
   return { label: "移動", action: () => {
     const moveLocations = neighbors.map(n => ({ label: n.name || "？", action: async () => {

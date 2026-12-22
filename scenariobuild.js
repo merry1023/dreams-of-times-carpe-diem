@@ -2863,6 +2863,7 @@ const SCENARIO_BLOCK_TYPES = {
   portrait_move: "立ち絵：移動",
   portrait_motion: "立ち絵：動き",
   increment_area_visit: "エリア来訪回数を増やす",
+  unlock_place: "エリア解放（エリア内の場所を解放）", // ★要望対応：指定したエリアの中の場所（区分け）を使えるようにする
   levelcap: "レベル上限" // ★要望対応：ここから先、指定レベルを超えて成長しないようにする
 };
 
@@ -2872,7 +2873,7 @@ const SCENARIO_BLOCK_CATEGORIES = [
   { label: "文章", types: ["dialogue", "narration", "telop"] },
   { label: "BGM・効果音・画面演出", types: ["bgm", "bgmstop", "se", "background", "effect"] },
   { label: "立ち絵", types: ["portrait_show", "portrait_expression", "portrait_move", "portrait_motion"] },
-  { label: "分岐・進行管理", types: ["choice", "if", "jump", "flag", "setvar", "increment_area_visit"] },
+  { label: "分岐・進行管理", types: ["choice", "if", "jump", "flag", "setvar", "increment_area_visit", "unlock_place"] },
   { label: "戦闘", types: ["battle", "bossbattle"] },
   { label: "アイテム・仲間・パラメータ", types: ["give", "takeitem", "addcompanion", "removecompanion", "changeparam", "setrank", "levelcap", "classselect"] },
   { label: "話の区切り・終了", types: ["clearchapter", "ending", "gameover"] },
@@ -3699,6 +3700,7 @@ function createBlock(type) {
   if (type === "portrait_move") return { ...base, instanceId: "", position: 50, durationMs: 500 };
   if (type === "portrait_motion") return { ...base, instanceId: "", motionType: "jump" }; // motionType: "jump" | "shake"
   if (type === "increment_area_visit") return { ...base, areaKey: "" };
+  if (type === "unlock_place") return { ...base, areaKey: "", placeId: "" };
   if (type === "jump") return { ...base, targetBlockId: null }; // ★要望対応：ifの中/外を問わず、話の中のどのブロックへも直接ジャンプできる
   if (type === "levelcap") return { ...base, level: 1 }; // ★要望対応：レベル上限ブロック
   return base;
@@ -3816,6 +3818,11 @@ function blockPreviewText(block) {
   if (block.type === "increment_area_visit") {
     const area = scenarioProject.mapAreas.find(a => a.locationKey === block.areaKey);
     return `${area ? area.name : "（未選択）"}の来訪回数+1`;
+  }
+  if (block.type === "unlock_place") {
+    const area = scenarioProject.mapAreas.find(a => (a.locationKey || ("custom_" + a.id)) === block.areaKey);
+    const place = area && Array.isArray(area.places) ? area.places.find(pl => pl.id === block.placeId) : null;
+    return `${area ? area.name : "（エリア未選択）"}の「${place ? (place.name || "（名前未設定）") : "（場所未選択）"}」を解放`;
   }
   return "";
 }
@@ -5064,6 +5071,58 @@ function buildBlockFormFields(chapter, block) {
     areaSelect.onchange = () => { block.areaKey = areaSelect.value; persist(); };
     areaRow.appendChild(areaSelect);
     wrap.appendChild(areaRow);
+    
+    return wrap;
+  }
+  
+  if (block.type === "unlock_place") {
+    const noteEl = document.createElement("p");
+    noteEl.className = "devmode-note scenariobuild-condition";
+    noteEl.textContent = "選んだエリアの中の「場所」を解放します。マップ設定で「最初は未解放」にしてある場所は、このブロックで解放されるまで、街の「移動」の行き先に出ません（解放は一度きりで、元に戻りません）。";
+    wrap.appendChild(noteEl);
+    
+    const areaRow = document.createElement("div");
+    areaRow.className = "scenariobuild-condition-row";
+    areaRow.appendChild(labelSpan("対象のエリア："));
+    const areaSelect = document.createElement("select");
+    areaSelect.className = "scenariobuild-jump-select";
+    const noAreaOpt = document.createElement("option");
+    noAreaOpt.value = "";
+    noAreaOpt.textContent = "（未選択）";
+    areaSelect.appendChild(noAreaOpt);
+    // 場所を持つエリアだけを選べるようにする
+    scenarioProject.mapAreas.filter(a => Array.isArray(a.places) && a.places.length > 0).forEach(a => {
+      const option = document.createElement("option");
+      const key = a.locationKey || ("custom_" + a.id);
+      option.value = key;
+      option.textContent = a.name || key;
+      areaSelect.appendChild(option);
+    });
+    areaSelect.value = block.areaKey || "";
+    areaSelect.onchange = () => { block.areaKey = areaSelect.value; block.placeId = ""; persist(); renderScenarioBuildPanel(); };
+    areaRow.appendChild(areaSelect);
+    wrap.appendChild(areaRow);
+    
+    const selectedArea = scenarioProject.mapAreas.find(a => (a.locationKey || ("custom_" + a.id)) === block.areaKey);
+    const placeRow = document.createElement("div");
+    placeRow.className = "scenariobuild-condition-row";
+    placeRow.appendChild(labelSpan("解放する場所："));
+    const placeSelect = document.createElement("select");
+    placeSelect.className = "scenariobuild-jump-select";
+    const noPlaceOpt = document.createElement("option");
+    noPlaceOpt.value = "";
+    noPlaceOpt.textContent = "（未選択）";
+    placeSelect.appendChild(noPlaceOpt);
+    ((selectedArea && selectedArea.places) || []).forEach(pl => {
+      const option = document.createElement("option");
+      option.value = pl.id;
+      option.textContent = (pl.name || "（名前未設定）") + (pl.locked ? "（最初は未解放）" : "");
+      placeSelect.appendChild(option);
+    });
+    placeSelect.value = block.placeId || "";
+    placeSelect.onchange = () => { block.placeId = placeSelect.value; persist(); };
+    placeRow.appendChild(placeSelect);
+    wrap.appendChild(placeRow);
     
     return wrap;
   }
@@ -14987,6 +15046,11 @@ async function runSingleScenarioBlock(chapter, block, nextDefaultId, choiceStack
   
   if (block.type === "increment_area_visit") {
     if (block.areaKey && typeof incrementAreaVisitCount === "function") incrementAreaVisitCount(block.areaKey);
+    return nextDefaultId;
+  }
+  
+  if (block.type === "unlock_place") {
+    if (block.areaKey && block.placeId && typeof unlockAreaPlace === "function") unlockAreaPlace(block.areaKey, block.placeId); // town.js
     return nextDefaultId;
   }
   

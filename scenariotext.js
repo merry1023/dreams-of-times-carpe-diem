@@ -296,6 +296,13 @@ function scTxtRenderBlock(ctx, block) {
       lines.push(tag("エリア来訪回数+1", area ? area.name : (block.areaKey || "（未選択）")));
       break;
     }
+    case "unlock_place": {
+      const project = (typeof scenarioProject !== "undefined" && scenarioProject) ? scenarioProject : {};
+      const area = (project.mapAreas || []).find(a => (a.locationKey || ("custom_" + a.id)) === block.areaKey);
+      const place = area && Array.isArray(area.places) ? area.places.find(pl => pl.id === block.placeId) : null;
+      lines.push(tag("エリア解放", `${area ? area.name : (block.areaKey || "（エリア未選択）")}の${place ? (place.name || "（名前未設定）") : "（場所未選択）"}`));
+      break;
+    }
     case "jump":
       lines.push(tag("ジャンプ", scTxtJumpTarget(ctx, block.targetBlockId)));
       break;

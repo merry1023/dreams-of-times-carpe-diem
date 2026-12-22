@@ -1374,6 +1374,20 @@ function buildPlacesEditor(area, persist) {
     }
     box.appendChild(nameRow);
     
+    // ★要望対応：「エリア解放」ブロックで解放されるまで使えない場所にできる（入口の場所は常に使えるので対象外）
+    if (!isEntrance) {
+      const lockedRow = document.createElement("label");
+      lockedRow.className = "scenariobuild-condition-row";
+      lockedRow.style.cursor = "pointer";
+      const lockedCheckbox = document.createElement("input");
+      lockedCheckbox.type = "checkbox";
+      lockedCheckbox.checked = !!place.locked;
+      lockedCheckbox.onchange = () => { place.locked = lockedCheckbox.checked; persist(); };
+      lockedRow.appendChild(lockedCheckbox);
+      lockedRow.appendChild(document.createTextNode(" 最初は未解放（話の「エリア解放」ブロックで解放されるまで、移動先に出ません）"));
+      box.appendChild(lockedRow);
+    }
+    
     const bgImageInput = document.createElement("input");
     bgImageInput.type = "text";
     bgImageInput.className = "scenariobuild-title-input";
