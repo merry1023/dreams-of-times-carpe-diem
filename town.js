@@ -74,7 +74,15 @@ function buildPlaceMoveButton(area, reopen) {
     .map(id => places.find(p => p.id === id)).filter(p => p && p.id !== place.id);
   if (neighbors.length === 0) return null; // 隣の場所が無い場所では「移動」を出さない
   return { label: "移動", action: () => {
-    const moveLocations = neighbors.map(n => ({ label: n.name || "？", action: () => { currentPlaceId = n.id; reopen(); } }));
+    const moveLocations = neighbors.map(n => ({ label: n.name || "？", action: async () => {
+      currentPlaceId = n.id;
+      // ★要望対応：話の始まるきっかけに「エリア内の場所」を指定した話があれば、その場所へ着いた時に始める
+      if (typeof checkAndAutoRunNextCustomChapter === "function") {
+        hideLocationMenu();
+        if (await checkAndAutoRunNextCustomChapter("areaVisit", area.locationKey || ("custom_" + area.id), n.id)) return; // scenariobuild.js
+      }
+      reopen();
+    } }));
     moveLocations.push({ label: "戻る", action: () => reopen() });
     showLocationMenu(moveLocations, "どこへ移動する？");
   } };
