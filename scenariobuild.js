@@ -3627,9 +3627,150 @@ function renderSkillIfBranchEditor(container) {
 }
 
 // ★ブロックとブロックの間に置く「＋」。押すと、その場でブロック種類を選ぶミニメニューが開く
+// ===== ★要望対応：ブロックの選択（複数可）とコピー＆貼り付け =====
+const SCENARIO_BLOCK_CLIPBOARD_KEY = "demoge_block_clipboard";
+let scenarioBlockSelection = new Set();
+let scenarioBlockSelectionList = null; // 今選択しているブロック配列（別の画面へ移ったら選択を解除する）
+let scenarioBlockSelectionLastIndex = null; // Shift＋クリックの範囲選択の起点
+let scenarioBlockClipboardContext = null; // { chapter, toolbar } キーボード操作の対象
+let scenarioBlockClipboardMemory = [];
+
+function getScenarioBlockClipboard() {
+  if (scenarioBlockClipboardMemory.length === 0) {
+    try { scenarioBlockClipboardMemory = JSON.parse(localStorage.getItem(SCENARIO_BLOCK_CLIPBOARD_KEY)) || []; } catch (e) { /* 読めなければ空のまま */ }
+  }
+  return scenarioBlockClipboardMemory;
+}
+
+function copySelectedScenarioBlocks(chapter) {
+  const blocks = chapter.blocks.filter(b => scenarioBlockSelection.has(b.id));
+  if (blocks.length === 0) return;
+  scenarioBlockClipboardMemory = JSON.parse(JSON.stringify(blocks));
+  try { localStorage.setItem(SCENARIO_BLOCK_CLIPBOARD_KEY, JSON.stringify(blocks)); } catch (e) { /* 保存できなくても、このページ内では貼り付けられる */ }
+  renderScenarioBuildPanel();
+}
+
+// 中身（if・選択肢の入れ子）も含めて新しいIDを振り直し、ジャンプ先を付け替える。
+// コピー元にしかないブロックを指すジャンプ先は「指定なし」にする
+function cloneScenarioBlocksForPaste(blocks, destinationBlocks) {
+  const copies = JSON.parse(JSON.stringify(blocks));
+  const idMap = new Map();
+  const existing = new Set();
+  const walk = (node, visit) => {
+    if (!node || typeof node !== "object") return;
+    visit(node);
+    Object.values(node).forEach(child => walk(child, visit));
+  };
+  walk(destinationBlocks, node => { if (node.id) existing.add(node.id); });
+  walk(copies, node => {
+    if (!node.id) return;
+    const prefix = node.type ? "block" : (Array.isArray(node.blocks) ? "opt" : null);
+    if (!prefix) return;
+    const newId = generateId(prefix);
+    if (prefix === "block") idMap.set(node.id, newId);
+    node.id = newId;
+  });
+  walk(copies, node => {
+    Object.keys(node).forEach(key => {
+      if (!/BlockId$/.test(key) || !node[key]) return;
+      node[key] = idMap.get(node[key]) || (existing.has(node[key]) ? node[key] : null);
+    });
+  });
+  return copies;
+}
+
+function pasteScenarioBlocks(chapter, insertIndex) {
+  const clipboard = getScenarioBlockClipboard();
+  if (clipboard.length === 0) return;
+  const realChapter = (scenarioProject.chapters || []).find(c => c.id === chapter.id);
+  const copies = cloneScenarioBlocksForPaste(clipboard, (realChapter || chapter).blocks);
+  pushUndoSnapshot();
+  chapter.blocks.splice(insertIndex, 0, ...copies);
+  scenarioBlockSelection = new Set(copies.map(b => b.id)); // 貼り付けた分を選択状態にする
+  markScenarioBuildDirty();
+  renderScenarioBuildPanel();
+}
+
+// 選択の見た目だけを更新する（再描画しないので、スクロール位置や入力中の内容はそのまま）
+function refreshScenarioBlockSelectionView() {
+  const context = scenarioBlockClipboardContext;
+  if (!context) return;
+  document.querySelectorAll(".scenariobuild-block-select").forEach(box => { box.checked = scenarioBlockSelection.has(box.value); });
+  context.toolbar.querySelector(".scenariobuild-block-count").textContent = `選択中：${scenarioBlockSelection.size}個`;
+  context.toolbar.querySelector(".scenariobuild-block-copy").disabled = scenarioBlockSelection.size === 0;
+}
+
+function buildScenarioBlockSelectionToolbar(chapter) {
+  if (scenarioBlockSelectionList !== chapter.blocks) {
+    scenarioBlockSelectionList = chapter.blocks;
+    scenarioBlockSelection = new Set();
+    scenarioBlockSelectionLastIndex = null;
+  }
+  const bar = document.createElement("div");
+  bar.className = "scenariobuild-block-toolbar";
+  const count = document.createElement("span");
+  count.className = "scenariobuild-block-count";
+  count.textContent = `選択中：${scenarioBlockSelection.size}個`;
+  bar.appendChild(count);
+  const addButton = (label, onClick, className) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "devmode-btn" + (className ? " " + className : "");
+    btn.textContent = label;
+    btn.onclick = (event) => { event.stopPropagation(); onClick(); };
+    bar.appendChild(btn);
+    return btn;
+  };
+  addButton("コピー", () => copySelectedScenarioBlocks(chapter), "scenariobuild-block-copy").disabled = scenarioBlockSelection.size === 0;
+  addButton("全選択", () => { scenarioBlockSelection = new Set(chapter.blocks.map(b => b.id)); refreshScenarioBlockSelectionView(); });
+  addButton("選択解除", () => { scenarioBlockSelection = new Set(); refreshScenarioBlockSelectionView(); });
+  scenarioBlockClipboardContext = { chapter, toolbar: bar };
+  return bar;
+}
+
+function buildScenarioBlockSelectCheckbox(chapter, block, index) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "scenariobuild-block-select";
+  box.title = "選択（Shift＋クリックでまとめて選択）";
+  box.value = block.id;
+  box.checked = scenarioBlockSelection.has(block.id);
+  box.onclick = (event) => {
+    event.stopPropagation();
+    const last = scenarioBlockSelectionLastIndex;
+    const range = (event.shiftKey && last !== null)
+      ? chapter.blocks.slice(Math.min(last, index), Math.max(last, index) + 1) : [block];
+    const checked = box.checked;
+    range.forEach(b => checked ? scenarioBlockSelection.add(b.id) : scenarioBlockSelection.delete(b.id));
+    scenarioBlockSelectionLastIndex = index;
+    refreshScenarioBlockSelectionView();
+  };
+  return box;
+}
+
+// Ctrl（Macは⌘）＋C／V。入力欄や文章を選択している時は、ブラウザ本来のコピー＆貼り付けを優先する
+document.addEventListener("keydown", (event) => {
+  const context = scenarioBlockClipboardContext;
+  if (!context || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.repeat) return;
+  if (!context.toolbar.isConnected || context.toolbar.getClientRects().length === 0) return;
+  const target = event.target;
+  if (target && target.closest && target.closest("textarea, select, [contenteditable], input:not([type=checkbox])")) return;
+  const key = event.key.toLowerCase();
+  if (key === "c" && scenarioBlockSelection.size > 0 && !String(window.getSelection())) {
+    event.preventDefault();
+    copySelectedScenarioBlocks(context.chapter);
+  } else if (key === "v" && getScenarioBlockClipboard().length > 0) {
+    event.preventDefault();
+    const blocks = context.chapter.blocks;
+    const lastSelected = blocks.reduce((found, b, i) => scenarioBlockSelection.has(b.id) ? i : found, -1);
+    pasteScenarioBlocks(context.chapter, lastSelected >= 0 ? lastSelected + 1 : blocks.length);
+  }
+});
+
 function buildBlockInsertSlot(chapter, insertIndex) {
   const slot = document.createElement("div");
   slot.className = "scenariobuild-insert-slot";
+  if (insertIndex === 0) slot.appendChild(buildScenarioBlockSelectionToolbar(chapter)); // ★一番上のスロットに選択ツールバーを置く
   
   if (scenarioBuildInsertMenuIndex === insertIndex) {
     const menu = document.createElement("div");
@@ -3687,6 +3828,14 @@ function buildBlockInsertSlot(chapter, insertIndex) {
       renderScenarioBuildPanel();
     };
     slot.appendChild(plusBtn);
+    const clipboardCount = getScenarioBlockClipboard().length;
+    if (clipboardCount > 0) {
+      const pasteBtn = document.createElement("button");
+      pasteBtn.className = "devmode-btn scenariobuild-block-paste";
+      pasteBtn.textContent = `ここに貼り付け（${clipboardCount}）`;
+      pasteBtn.onclick = (event) => { event.stopPropagation(); pasteScenarioBlocks(chapter, insertIndex); };
+      slot.appendChild(pasteBtn);
+    }
   }
   
   return slot;
@@ -3922,6 +4071,7 @@ function buildScenarioBlockRow(chapter, block, index) {
   buttonsEl.appendChild(deleteBtn);
   
   row.appendChild(handleEl);
+  row.appendChild(buildScenarioBlockSelectCheckbox(chapter, block, index));
   row.appendChild(numberEl);
   row.appendChild(infoEl);
   row.appendChild(buttonsEl);
