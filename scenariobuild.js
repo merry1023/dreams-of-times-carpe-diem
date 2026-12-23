@@ -117,6 +117,26 @@ function isChapterEffectivelyCleared(chapter) {
   return !!(chapter.cleared || scenarioTestClearedChapterIds.has(chapter.id));
 }
 
+// ★要望対応：シナリオエディタから、実際の進行状況（クリア済みかどうか）を直接切り替える。
+//   進行状況だけはブラウザ保存にもすぐ反映する（他の未保存の編集内容は「💾保存」まで保存しない）
+function setChapterClearedFromEditor(chapter, cleared) {
+  chapter.cleared = cleared;
+  chapter.started = cleared; // ★未クリアに戻す時は「未着手」にする
+  scenarioTestClearedChapterIds.delete(chapter.id);
+  scenarioTestUnclearedChapterIds.delete(chapter.id);
+  try {
+    const stored = JSON.parse(localStorage.getItem(SCENARIOBUILD_SAVE_KEY));
+    const target = stored && (stored.chapters || []).find(c => c.id === chapter.id);
+    if (!target) { markScenarioBuildDirty(); return; } // ★まだ一度も保存していない話は「💾保存」で残す
+    target.cleared = chapter.cleared;
+    target.started = chapter.started;
+    localStorage.setItem(SCENARIOBUILD_SAVE_KEY, JSON.stringify(stored));
+  } catch (e) {
+    console.error("進行状況の保存に失敗しました", e);
+    markScenarioBuildDirty();
+  }
+}
+
 // ===== データの読み書き（自動保存） =====
 // ★JSファイルとして書き出した「シナリオのみ」「ゲームの基本設定のみ」データを、
 //   ブラウザ保存データより優先して取り込んだかどうかの記録（バージョン＝書き出した時刻）
@@ -2623,6 +2643,18 @@ function buildScenarioChapterRow(chapter, index) {
   conditionNote.textContent = "設定した条件は全て満たす必要があります（空欄の条件は無視されます）。条件を満たすと、上で選んだきっかけのタイミングで話が自動的に始まります（第一話・第二話は今まで通り専用の入口から始まります）。";
   conditionRow.appendChild(conditionNote);
   
+  const progressLabel = document.createElement("label");
+  progressLabel.className = "scenariobuild-cleared-label";
+  const progressCheckbox = document.createElement("input");
+  progressCheckbox.type = "checkbox";
+  progressCheckbox.checked = !!chapter.cleared;
+  progressCheckbox.onchange = () => {
+    setChapterClearedFromEditor(chapter, progressCheckbox.checked);
+    renderScenarioBuildPanel();
+  };
+  progressLabel.appendChild(progressCheckbox);
+  progressLabel.append(" 進行状況：クリア済み（実際のプレイに反映され、すぐ保存されます。外すと未着手に戻ります）");
+  
   const clearedLabel = document.createElement("label");
   clearedLabel.className = "scenariobuild-cleared-label";
   const clearedCheckbox = document.createElement("input");
@@ -2705,6 +2737,7 @@ function buildScenarioChapterRow(chapter, index) {
   infoEl.appendChild(synopsisArea);
   infoEl.appendChild(enabledRow);
   infoEl.appendChild(conditionRow);
+  infoEl.appendChild(progressLabel);
   infoEl.appendChild(clearedLabel);
   if (interludeLabel) infoEl.appendChild(interludeLabel);
   const blockCountEl = document.createElement("p");
