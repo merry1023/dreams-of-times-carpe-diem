@@ -9679,3 +9679,9 @@ rt {
 .imagelist-thumb { height: 110px; display: flex; align-items: center; justify-content: center; background: rgba(128,128,128,0.2); border-radius: 4px; overflow: hidden; font-size: 0.8em; }
 .imagelist-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .imagelist-path { font-size: 0.8em; word-break: break-all; cursor: pointer; user-select: all; }
+
+/* ★ブロックの選択・コピー＆貼り付け */
+.scenariobuild-block-toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; padding: 6px; background: #1f1f2b; color: #fff; }
+.scenariobuild-insert-slot:has(.scenariobuild-block-toolbar) { display: contents; } /* ツールバーを一覧の上部に固定するため */
+.scenariobuild-block-select { width: 22px; height: 22px; flex-shrink: 0; }
+.scenariobuild-block-paste { margin-left: 8px; }
