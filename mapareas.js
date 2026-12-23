@@ -1308,6 +1308,21 @@ function getUnreachablePlaceNames(area) {
   return places.filter(p => !visited.has(p.id)).map(p => p.name || "（名前未設定）");
 }
 
+// ★要望対応：施設チェック欄で、他のエリアですでにチェックしている施設にはエリア名を注記する
+function buildOtherAreaFacilityNote(area, facilityId) {
+  const names = (scenarioProject.mapAreas || [])
+    .filter(other => other !== area && other.id !== area.id && isSettlementAreaForPlaces(other)
+      && Array.isArray(other.facilityIds) && other.facilityIds.includes(facilityId))
+    .map(other => other.name || "（名前未設定）");
+  if (names.length === 0) return null;
+  const note = document.createElement("span");
+  note.className = "mapareas-other-area-note";
+  note.style.color = "#ffd27a";
+  note.style.marginLeft = "6px";
+  note.textContent = `※他のエリアでチェック済み：${names.join("、")}`;
+  return note;
+}
+
 // ★場所の編集欄（街・村・国タイプのみ）。場所の追加／削除／名前・背景・BGM／隣の場所／置く施設
 // ★場所ごとの「置く施設」欄を閉じているものの記録（キー＝エリアid:場所id）。再描画しても閉じたままにする
 let mapAreaPlaceFacilityClosed = {};
@@ -1484,6 +1499,8 @@ function buildPlacesEditor(area, persist) {
       };
       optionRow.appendChild(checkbox);
       optionRow.appendChild(document.createTextNode(` ${facility.name || "（名前未設定）"}（${FACILITY_TYPE_LABELS[facility.type] || facility.type}）`));
+      const otherNote = buildOtherAreaFacilityNote(area, facility.id);
+      if (otherNote) optionRow.appendChild(otherNote);
       facilityDetails.appendChild(optionRow);
     });
     box.appendChild(facilityDetails);
@@ -1544,6 +1561,8 @@ function buildFacilityAttachEditor(area, persist) {
     };
     optionRow.appendChild(checkbox);
     optionRow.appendChild(document.createTextNode(` ${facility.name || "（名前未設定）"}（${FACILITY_TYPE_LABELS[facility.type] || facility.type}）`));
+    const otherNote = buildOtherAreaFacilityNote(area, facility.id);
+    if (otherNote) optionRow.appendChild(otherNote);
     wrap.appendChild(optionRow);
   });
   

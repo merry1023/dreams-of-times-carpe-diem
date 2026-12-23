@@ -117,6 +117,26 @@ function isChapterEffectivelyCleared(chapter) {
   return !!(chapter.cleared || scenarioTestClearedChapterIds.has(chapter.id));
 }
 
+// ★要望対応：シナリオエディタから、実際の進行状況（クリア済みかどうか）を直接切り替える。
+//   進行状況だけはブラウザ保存にもすぐ反映する（他の未保存の編集内容は「💾保存」まで保存しない）
+function setChapterClearedFromEditor(chapter, cleared) {
+  chapter.cleared = cleared;
+  chapter.started = cleared; // ★未クリアに戻す時は「未着手」にする
+  scenarioTestClearedChapterIds.delete(chapter.id);
+  scenarioTestUnclearedChapterIds.delete(chapter.id);
+  try {
+    const stored = JSON.parse(localStorage.getItem(SCENARIOBUILD_SAVE_KEY));
+    const target = stored && (stored.chapters || []).find(c => c.id === chapter.id);
+    if (!target) { markScenarioBuildDirty(); return; } // ★まだ一度も保存していない話は「💾保存」で残す
+    target.cleared = chapter.cleared;
+    target.started = chapter.started;
+    localStorage.setItem(SCENARIOBUILD_SAVE_KEY, JSON.stringify(stored));
+  } catch (e) {
+    console.error("進行状況の保存に失敗しました", e);
+    markScenarioBuildDirty();
+  }
+}
+
 // ===== データの読み書き（自動保存） =====
 // ★JSファイルとして書き出した「シナリオのみ」「ゲームの基本設定のみ」データを、
 //   ブラウザ保存データより優先して取り込んだかどうかの記録（バージョン＝書き出した時刻）
@@ -1651,6 +1671,7 @@ const SCENARIOBUILD_SUB_TABS = [
   { view: "variables", label: "変数一覧" }, // ★要望対応：式の中で使えるシステム変数の名前が分かるよう、サブ画面に一覧を出す
   { view: "data", label: "データ管理" },
   { view: "scenariostats", label: "統計" }, // ★要望対応：全話・各話の文字数／発言回数／ブロック数／演出数などの集計（scenariostats.js）
+  { view: "imagelist", label: "画像一覧" }, // ★要望対応：リポジトリの画像の相対パス（コピー可）と画像を一覧表示（imagelist.js）
   { view: "layoutadjust", label: "レイアウト調整" }, // ★要望対応：左右の幅をつまみで変える（layoutadjust.js）。つまみはこのタブを開いている間だけ出る
   { view: "tabmanager", label: "タブ管理" } // ★バグ修正：中身はプレイ画面タブ（メイン/インベントリ/スキル…）の管理に変更した
 ];
@@ -1748,7 +1769,7 @@ const SCENARIOBUILD_TAB_GROUPS = [
   { id: "guild", label: "冒険者協会", views: ["towerunits", "raidunits", "guildrewards"] },
   { id: "story", label: "進行・シナリオ", views: ["quests", "achievements", "tutorials", "glossary", "writingguide", "writingnotes", "notationcheck", "flags", "gamevars", "endings"] },
   { id: "world", label: "マップ・施設・BGM", views: ["maps", "facilities", "bgm"] },
-  { id: "system", label: "データ・システム", views: ["variables", "data", "scenariostats", "layoutadjust", "tabmanager"] }
+  { id: "system", label: "データ・システム", views: ["variables", "data", "scenariostats", "imagelist", "layoutadjust", "tabmanager"] }
 ];
 let scenarioBuildTabGroupOpen = {};
 
@@ -2001,6 +2022,7 @@ function renderScenarioBuildSub() {
   else if (scenarioBuildSubView === "variables") renderSkillVariableReference(bodyEl); // ★要望対応
   else if (scenarioBuildSubView === "data") renderDataManager(bodyEl);
   else if (scenarioBuildSubView === "tabmanager") renderScenarioBuildTabManager(bodyEl);
+  else if (scenarioBuildSubView === "imagelist") renderImageListPanel(bodyEl); // ★要望対応：画像一覧（imagelist.js）
   else if (scenarioBuildSubView === "layoutadjust") renderLayoutAdjustPanel(bodyEl); // ★要望対応：レイアウト調整（layoutadjust.js）
 }
 
@@ -2621,6 +2643,18 @@ function buildScenarioChapterRow(chapter, index) {
   conditionNote.textContent = "設定した条件は全て満たす必要があります（空欄の条件は無視されます）。条件を満たすと、上で選んだきっかけのタイミングで話が自動的に始まります（第一話・第二話は今まで通り専用の入口から始まります）。";
   conditionRow.appendChild(conditionNote);
   
+  const progressLabel = document.createElement("label");
+  progressLabel.className = "scenariobuild-cleared-label";
+  const progressCheckbox = document.createElement("input");
+  progressCheckbox.type = "checkbox";
+  progressCheckbox.checked = !!chapter.cleared;
+  progressCheckbox.onchange = () => {
+    setChapterClearedFromEditor(chapter, progressCheckbox.checked);
+    renderScenarioBuildPanel();
+  };
+  progressLabel.appendChild(progressCheckbox);
+  progressLabel.append(" 進行状況：クリア済み（実際のプレイに反映され、すぐ保存されます。外すと未着手に戻ります）");
+  
   const clearedLabel = document.createElement("label");
   clearedLabel.className = "scenariobuild-cleared-label";
   const clearedCheckbox = document.createElement("input");
@@ -2703,6 +2737,7 @@ function buildScenarioChapterRow(chapter, index) {
   infoEl.appendChild(synopsisArea);
   infoEl.appendChild(enabledRow);
   infoEl.appendChild(conditionRow);
+  infoEl.appendChild(progressLabel);
   infoEl.appendChild(clearedLabel);
   if (interludeLabel) infoEl.appendChild(interludeLabel);
   const blockCountEl = document.createElement("p");
@@ -3592,9 +3627,150 @@ function renderSkillIfBranchEditor(container) {
 }
 
 // ★ブロックとブロックの間に置く「＋」。押すと、その場でブロック種類を選ぶミニメニューが開く
+// ===== ★要望対応：ブロックの選択（複数可）とコピー＆貼り付け =====
+const SCENARIO_BLOCK_CLIPBOARD_KEY = "demoge_block_clipboard";
+let scenarioBlockSelection = new Set();
+let scenarioBlockSelectionList = null; // 今選択しているブロック配列（別の画面へ移ったら選択を解除する）
+let scenarioBlockSelectionLastIndex = null; // Shift＋クリックの範囲選択の起点
+let scenarioBlockClipboardContext = null; // { chapter, toolbar } キーボード操作の対象
+let scenarioBlockClipboardMemory = [];
+
+function getScenarioBlockClipboard() {
+  if (scenarioBlockClipboardMemory.length === 0) {
+    try { scenarioBlockClipboardMemory = JSON.parse(localStorage.getItem(SCENARIO_BLOCK_CLIPBOARD_KEY)) || []; } catch (e) { /* 読めなければ空のまま */ }
+  }
+  return scenarioBlockClipboardMemory;
+}
+
+function copySelectedScenarioBlocks(chapter) {
+  const blocks = chapter.blocks.filter(b => scenarioBlockSelection.has(b.id));
+  if (blocks.length === 0) return;
+  scenarioBlockClipboardMemory = JSON.parse(JSON.stringify(blocks));
+  try { localStorage.setItem(SCENARIO_BLOCK_CLIPBOARD_KEY, JSON.stringify(blocks)); } catch (e) { /* 保存できなくても、このページ内では貼り付けられる */ }
+  renderScenarioBuildPanel();
+}
+
+// 中身（if・選択肢の入れ子）も含めて新しいIDを振り直し、ジャンプ先を付け替える。
+// コピー元にしかないブロックを指すジャンプ先は「指定なし」にする
+function cloneScenarioBlocksForPaste(blocks, destinationBlocks) {
+  const copies = JSON.parse(JSON.stringify(blocks));
+  const idMap = new Map();
+  const existing = new Set();
+  const walk = (node, visit) => {
+    if (!node || typeof node !== "object") return;
+    visit(node);
+    Object.values(node).forEach(child => walk(child, visit));
+  };
+  walk(destinationBlocks, node => { if (node.id) existing.add(node.id); });
+  walk(copies, node => {
+    if (!node.id) return;
+    const prefix = node.type ? "block" : (Array.isArray(node.blocks) ? "opt" : null);
+    if (!prefix) return;
+    const newId = generateId(prefix);
+    if (prefix === "block") idMap.set(node.id, newId);
+    node.id = newId;
+  });
+  walk(copies, node => {
+    Object.keys(node).forEach(key => {
+      if (!/BlockId$/.test(key) || !node[key]) return;
+      node[key] = idMap.get(node[key]) || (existing.has(node[key]) ? node[key] : null);
+    });
+  });
+  return copies;
+}
+
+function pasteScenarioBlocks(chapter, insertIndex) {
+  const clipboard = getScenarioBlockClipboard();
+  if (clipboard.length === 0) return;
+  const realChapter = (scenarioProject.chapters || []).find(c => c.id === chapter.id);
+  const copies = cloneScenarioBlocksForPaste(clipboard, (realChapter || chapter).blocks);
+  pushUndoSnapshot();
+  chapter.blocks.splice(insertIndex, 0, ...copies);
+  scenarioBlockSelection = new Set(copies.map(b => b.id)); // 貼り付けた分を選択状態にする
+  markScenarioBuildDirty();
+  renderScenarioBuildPanel();
+}
+
+// 選択の見た目だけを更新する（再描画しないので、スクロール位置や入力中の内容はそのまま）
+function refreshScenarioBlockSelectionView() {
+  const context = scenarioBlockClipboardContext;
+  if (!context) return;
+  document.querySelectorAll(".scenariobuild-block-select").forEach(box => { box.checked = scenarioBlockSelection.has(box.value); });
+  context.toolbar.querySelector(".scenariobuild-block-count").textContent = `選択中：${scenarioBlockSelection.size}個`;
+  context.toolbar.querySelector(".scenariobuild-block-copy").disabled = scenarioBlockSelection.size === 0;
+}
+
+function buildScenarioBlockSelectionToolbar(chapter) {
+  if (scenarioBlockSelectionList !== chapter.blocks) {
+    scenarioBlockSelectionList = chapter.blocks;
+    scenarioBlockSelection = new Set();
+    scenarioBlockSelectionLastIndex = null;
+  }
+  const bar = document.createElement("div");
+  bar.className = "scenariobuild-block-toolbar";
+  const count = document.createElement("span");
+  count.className = "scenariobuild-block-count";
+  count.textContent = `選択中：${scenarioBlockSelection.size}個`;
+  bar.appendChild(count);
+  const addButton = (label, onClick, className) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "devmode-btn" + (className ? " " + className : "");
+    btn.textContent = label;
+    btn.onclick = (event) => { event.stopPropagation(); onClick(); };
+    bar.appendChild(btn);
+    return btn;
+  };
+  addButton("コピー", () => copySelectedScenarioBlocks(chapter), "scenariobuild-block-copy").disabled = scenarioBlockSelection.size === 0;
+  addButton("全選択", () => { scenarioBlockSelection = new Set(chapter.blocks.map(b => b.id)); refreshScenarioBlockSelectionView(); });
+  addButton("選択解除", () => { scenarioBlockSelection = new Set(); refreshScenarioBlockSelectionView(); });
+  scenarioBlockClipboardContext = { chapter, toolbar: bar };
+  return bar;
+}
+
+function buildScenarioBlockSelectCheckbox(chapter, block, index) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "scenariobuild-block-select";
+  box.title = "選択（Shift＋クリックでまとめて選択）";
+  box.value = block.id;
+  box.checked = scenarioBlockSelection.has(block.id);
+  box.onclick = (event) => {
+    event.stopPropagation();
+    const last = scenarioBlockSelectionLastIndex;
+    const range = (event.shiftKey && last !== null)
+      ? chapter.blocks.slice(Math.min(last, index), Math.max(last, index) + 1) : [block];
+    const checked = box.checked;
+    range.forEach(b => checked ? scenarioBlockSelection.add(b.id) : scenarioBlockSelection.delete(b.id));
+    scenarioBlockSelectionLastIndex = index;
+    refreshScenarioBlockSelectionView();
+  };
+  return box;
+}
+
+// Ctrl（Macは⌘）＋C／V。入力欄や文章を選択している時は、ブラウザ本来のコピー＆貼り付けを優先する
+document.addEventListener("keydown", (event) => {
+  const context = scenarioBlockClipboardContext;
+  if (!context || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.repeat) return;
+  if (!context.toolbar.isConnected || context.toolbar.getClientRects().length === 0) return;
+  const target = event.target;
+  if (target && target.closest && target.closest("textarea, select, [contenteditable], input:not([type=checkbox])")) return;
+  const key = event.key.toLowerCase();
+  if (key === "c" && scenarioBlockSelection.size > 0 && !String(window.getSelection())) {
+    event.preventDefault();
+    copySelectedScenarioBlocks(context.chapter);
+  } else if (key === "v" && getScenarioBlockClipboard().length > 0) {
+    event.preventDefault();
+    const blocks = context.chapter.blocks;
+    const lastSelected = blocks.reduce((found, b, i) => scenarioBlockSelection.has(b.id) ? i : found, -1);
+    pasteScenarioBlocks(context.chapter, lastSelected >= 0 ? lastSelected + 1 : blocks.length);
+  }
+});
+
 function buildBlockInsertSlot(chapter, insertIndex) {
   const slot = document.createElement("div");
   slot.className = "scenariobuild-insert-slot";
+  if (insertIndex === 0) slot.appendChild(buildScenarioBlockSelectionToolbar(chapter)); // ★一番上のスロットに選択ツールバーを置く
   
   if (scenarioBuildInsertMenuIndex === insertIndex) {
     const menu = document.createElement("div");
@@ -3652,6 +3828,14 @@ function buildBlockInsertSlot(chapter, insertIndex) {
       renderScenarioBuildPanel();
     };
     slot.appendChild(plusBtn);
+    const clipboardCount = getScenarioBlockClipboard().length;
+    if (clipboardCount > 0) {
+      const pasteBtn = document.createElement("button");
+      pasteBtn.className = "devmode-btn scenariobuild-block-paste";
+      pasteBtn.textContent = `ここに貼り付け（${clipboardCount}）`;
+      pasteBtn.onclick = (event) => { event.stopPropagation(); pasteScenarioBlocks(chapter, insertIndex); };
+      slot.appendChild(pasteBtn);
+    }
   }
   
   return slot;
@@ -3887,6 +4071,7 @@ function buildScenarioBlockRow(chapter, block, index) {
   buttonsEl.appendChild(deleteBtn);
   
   row.appendChild(handleEl);
+  row.appendChild(buildScenarioBlockSelectCheckbox(chapter, block, index));
   row.appendChild(numberEl);
   row.appendChild(infoEl);
   row.appendChild(buttonsEl);
