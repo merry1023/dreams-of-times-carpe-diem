@@ -9668,3 +9668,14 @@ rt {
 .wn-handle-disabled { cursor: default; opacity: 0.3; }
 .wn-drop-target { outline: 2px dashed #ffd23f; }
 .wn-panel { margin: 8px 0; }
+
+/* ===== シナリオエディタ：画像一覧タブ ===== */
+.imagelist-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.imagelist-tools input { flex: 1 1 200px; min-width: 0; }
+.imagelist-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 6px 0; }
+.imagelist-folders { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.imagelist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; }
+.imagelist-card { display: flex; flex-direction: column; gap: 4px; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 6px; min-width: 0; }
+.imagelist-thumb { height: 110px; display: flex; align-items: center; justify-content: center; background: rgba(128,128,128,0.2); border-radius: 4px; overflow: hidden; font-size: 0.8em; }
+.imagelist-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.imagelist-path { font-size: 0.8em; word-break: break-all; cursor: pointer; user-select: all; }

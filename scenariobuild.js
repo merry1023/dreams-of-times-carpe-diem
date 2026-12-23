@@ -1651,6 +1651,7 @@ const SCENARIOBUILD_SUB_TABS = [
   { view: "variables", label: "変数一覧" }, // ★要望対応：式の中で使えるシステム変数の名前が分かるよう、サブ画面に一覧を出す
   { view: "data", label: "データ管理" },
   { view: "scenariostats", label: "統計" }, // ★要望対応：全話・各話の文字数／発言回数／ブロック数／演出数などの集計（scenariostats.js）
+  { view: "imagelist", label: "画像一覧" }, // ★要望対応：リポジトリの画像の相対パス（コピー可）と画像を一覧表示（imagelist.js）
   { view: "layoutadjust", label: "レイアウト調整" }, // ★要望対応：左右の幅をつまみで変える（layoutadjust.js）。つまみはこのタブを開いている間だけ出る
   { view: "tabmanager", label: "タブ管理" } // ★バグ修正：中身はプレイ画面タブ（メイン/インベントリ/スキル…）の管理に変更した
 ];
@@ -1748,7 +1749,7 @@ const SCENARIOBUILD_TAB_GROUPS = [
   { id: "guild", label: "冒険者協会", views: ["towerunits", "raidunits", "guildrewards"] },
   { id: "story", label: "進行・シナリオ", views: ["quests", "achievements", "tutorials", "glossary", "writingguide", "writingnotes", "notationcheck", "flags", "gamevars", "endings"] },
   { id: "world", label: "マップ・施設・BGM", views: ["maps", "facilities", "bgm"] },
-  { id: "system", label: "データ・システム", views: ["variables", "data", "scenariostats", "layoutadjust", "tabmanager"] }
+  { id: "system", label: "データ・システム", views: ["variables", "data", "scenariostats", "imagelist", "layoutadjust", "tabmanager"] }
 ];
 let scenarioBuildTabGroupOpen = {};
 
@@ -2001,6 +2002,7 @@ function renderScenarioBuildSub() {
   else if (scenarioBuildSubView === "variables") renderSkillVariableReference(bodyEl); // ★要望対応
   else if (scenarioBuildSubView === "data") renderDataManager(bodyEl);
   else if (scenarioBuildSubView === "tabmanager") renderScenarioBuildTabManager(bodyEl);
+  else if (scenarioBuildSubView === "imagelist") renderImageListPanel(bodyEl); // ★要望対応：画像一覧（imagelist.js）
   else if (scenarioBuildSubView === "layoutadjust") renderLayoutAdjustPanel(bodyEl); // ★要望対応：レイアウト調整（layoutadjust.js）
 }
 
